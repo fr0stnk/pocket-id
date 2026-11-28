@@ -1,0 +1,36 @@
+# syntax=docker/dockerfile:1
+# fr0stnk build: v2.19.3 plus the upstream CIMD fix (69d2310633), built from source.
+# Same final image as the official distroless variant (non-root user 65532), so data volumes carry over.
+
+FROM --platform=$BUILDPLATFORM ghcr.io/voidzero-dev/vite-plus:1.4.0 AS frontend-builder
+ENV CI=true
+WORKDIR /app
+COPY --chown=vp:vp package.json pnpm-workspace.yaml pnpm-lock.yaml .node-version ./
+COPY --chown=vp:vp --parents frontend/package.json tests/package.json email-templates/package.json ./
+RUN vp -C frontend install --frozen-lockfile --prefer-offline
+COPY --chown=vp:vp ./frontend ./frontend/
+RUN BUILD_OUTPUT_PATH=dist vp -C frontend run build
+
+# Cross-compiled on the build platform: CGO is off, so no emulation is needed for arm64.
+FROM --platform=$BUILDPLATFORM golang:1.27.4-alpine AS backend-builder
+ARG TARGETOS
+ARG TARGETARCH
+WORKDIR /build
+COPY ./backend/go.mod ./backend/go.sum ./
+RUN go mod download
+COPY ./backend ./
+COPY --from=frontend-builder /app/frontend/dist ./frontend/dist
+COPY .version .version
+WORKDIR /build/cmd
+RUN VERSION=$(cat /build/.version) && \
+  CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
+  go build -ldflags="-X github.com/pocket-id/pocket-id/backend/internal/common.Version=${VERSION} -buildid=${VERSION}" \
+    -trimpath -o /build/pocket-id .
+
+FROM gcr.io/distroless/static-debian13:nonroot
+WORKDIR /app
+COPY --from=backend-builder /build/pocket-id /app/pocket-id
+EXPOSE 1411
+ENV APP_ENV=production
+HEALTHCHECK --interval=90s --timeout=5s --start-period=10s --retries=3 CMD [ "/app/pocket-id", "healthcheck" ]
+CMD ["/app/pocket-id"]
