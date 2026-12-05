@@ -339,3 +339,51 @@ func TestOneTimeCodeRequestLogsHaveOnlySafeRouteMetadata(t *testing.T) {
 		require.NotContains(t, output.String()+recorder.Body.String(), code)
 	}
 }
+
+func TestOIDCHTTPLogsUseFixedRoutesAndOmitParameters(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	var output bytes.Buffer
+	previousLogger := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&output, nil)))
+	t.Cleanup(func() { slog.SetDefault(previousLogger) })
+
+	router := gin.New()
+	initLogger(router)
+	for _, tc := range []struct {
+		method, path, route string
+		status              int
+	}{
+		{http.MethodGet, "/authorize", "oidc_authorize", http.StatusFound},
+		{http.MethodPost, "/authorize", "oidc_authorize", http.StatusTooManyRequests},
+		{http.MethodGet, "/interaction/error", "oidc_interaction", http.StatusBadRequest},
+		{http.MethodGet, "/account/callback", "oidc_callback", http.StatusUnauthorized},
+		{http.MethodPost, "/api/oidc/interactions/:id/complete", "oidc_api", http.StatusBadGateway},
+		{http.MethodPost, "/api/oidc/token", "oidc_api", http.StatusInternalServerError},
+		{http.MethodPost, "/api/one-time-access-token", "one_time_code_exchange", http.StatusUnauthorized},
+	} {
+		const marker = "isolated-request-marker"
+		router.Handle(tc.method, tc.path, func(c *gin.Context) {
+			c.Header("Location", "/callback?state="+marker)
+			c.Status(tc.status)
+		})
+		request := httptest.NewRequestWithContext(t.Context(), tc.method,
+			strings.ReplaceAll(tc.path, ":id", marker)+"?state="+marker+"&code="+marker, strings.NewReader(marker))
+		request.Header.Set("Referer", "https://example.test/authorize?state="+marker)
+		request.Header.Set("User-Agent", marker)
+		response := httptest.NewRecorder()
+		output.Reset()
+		router.ServeHTTP(response, request)
+		require.Equal(t, tc.status, response.Code)
+		require.False(t, shouldTraceRequest(request))
+		require.NotContains(t, output.String(), marker)
+		var entry map[string]any
+		require.NoError(t, json.Unmarshal(output.Bytes(), &entry))
+		require.Equal(t, tc.route, entry["route"])
+		require.Equal(t, float64(tc.status), entry["status"])
+		require.Contains(t, entry, "latency")
+		for _, field := range []string{"query", "path", "referer", "headers", "ip", "user_agent"} {
+			require.NotContains(t, entry, field)
+		}
+	}
+	require.True(t, shouldTraceRequest(httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/users", nil)))
+}

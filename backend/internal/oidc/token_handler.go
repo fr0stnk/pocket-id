@@ -32,7 +32,7 @@ func (h *tokenHandler) token(c *gin.Context) {
 
 	accessRequest, err := h.provider.NewAccessRequest(ctx, c.Request, session)
 	if err != nil {
-		slog.ErrorContext(ctx, "Failed to create access request", "error", err)
+		slog.ErrorContext(ctx, "Failed to create access request")
 		h.provider.WriteAccessError(ctx, c.Writer, accessRequest, err)
 		return
 	}
@@ -48,14 +48,14 @@ func (h *tokenHandler) token(c *gin.Context) {
 		// Re-validate the resource owner on every user-bound grant.
 		err := h.claimsService.ValidateUserAccess(ctx, requestSession.Subject, client)
 		if err != nil {
-			slog.WarnContext(ctx, "Rejected token request: user no longer allowed to access client", "error", err.Error())
+			slog.WarnContext(ctx, "Rejected token request: user no longer allowed to access client")
 			h.provider.WriteAccessError(ctx, c.Writer, accessRequest, err)
 			return
 		}
 
 		err = h.validateRefreshAPIGrant(ctx, client, accessRequest)
 		if err != nil {
-			slog.WarnContext(ctx, "Rejected refresh token request: API grant is no longer allowed for the user subject", "error", err.Error())
+			slog.WarnContext(ctx, "Rejected refresh token request: API grant is no longer allowed for the user subject")
 			h.provider.WriteAccessError(ctx, c.Writer, accessRequest, err)
 			return
 		}
@@ -88,7 +88,7 @@ func (h *tokenHandler) token(c *gin.Context) {
 
 	err = h.claimsService.applyIDTokenClaims(ctx, requestSession, accessRequest.GetGrantedScopes())
 	if err != nil {
-		slog.ErrorContext(ctx, "Failed to apply ID token claims", "error", err)
+		slog.ErrorContext(ctx, "Failed to apply ID token claims")
 		h.provider.WriteAccessError(ctx, c.Writer, accessRequest, err)
 		return
 	}
@@ -104,7 +104,7 @@ func (h *tokenHandler) token(c *gin.Context) {
 
 	response, err := h.provider.NewAccessResponse(ctx, accessRequest)
 	if err != nil {
-		slog.ErrorContext(ctx, "Failed to create access response", "error", err)
+		slog.ErrorContext(ctx, "Failed to create access response")
 		h.provider.WriteAccessError(ctx, c.Writer, accessRequest, err)
 		return
 	}

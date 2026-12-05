@@ -115,15 +115,27 @@ func configureEngine(r *gin.Engine) error {
 // Everything else falls through to the frontend NoRoute handler, which serves the SPA shell and static assets; tracing those would produce noisy, unparented spans named just "GET" with an empty http.route.
 func shouldTraceRequest(r *http.Request) bool {
 	p := r.URL.Path
+	return privateHTTPLogRoute(p) == "" && (strings.HasPrefix(p, "/api/") || strings.HasPrefix(p, "/.well-known/"))
+}
+
+// These routes carry authorization state, codes or interaction IDs. Keep their HTTP
+// records independent of request parameters, redirect targets and tracing defaults.
+func privateHTTPLogRoute(path string) string {
 	switch {
-	case p == "/api/one-time-access-token":
-		return false
-	case strings.HasPrefix(p, "/api/"),
-		strings.HasPrefix(p, "/.well-known/"),
-		p == "/authorize":
-		return true
+	case path == "/api/one-time-access-token":
+		return "one_time_code_exchange"
+	case path == "/authorize" || strings.HasPrefix(path, "/authorize/"):
+		return "oidc_authorize"
+	case path == "/interaction" || strings.HasPrefix(path, "/interaction/"):
+		return "oidc_interaction"
+	case path == "/callback" || path == "/account/callback":
+		return "oidc_callback"
+	case path == "/logout":
+		return "oidc_logout"
+	case strings.HasPrefix(path, "/api/oidc/"):
+		return "oidc_api"
 	default:
-		return false
+		return ""
 	}
 }
 
@@ -475,8 +487,15 @@ func enrichRequestLog(c *gin.Context, record *slog.Record) *slog.Record {
 			slog.String("span_id", spanContext.SpanID().String()),
 		)
 	}
-	if c.Request.URL.Path == "/api/one-time-access-token" {
-		enriched.AddAttrs(slog.String("route", "one_time_code_exchange"), slog.Int("status", c.Writer.Status()))
+	if route := privateHTTPLogRoute(c.Request.URL.Path); route != "" {
+		enriched.AddAttrs(slog.String("route", route), slog.Int("status", c.Writer.Status()))
+		record.Attrs(func(attr slog.Attr) bool {
+			if attr.Key == "latency" && attr.Value.Kind() == slog.KindDuration {
+				enriched.AddAttrs(attr)
+				return false
+			}
+			return true
+		})
 		return &enriched
 	}
 

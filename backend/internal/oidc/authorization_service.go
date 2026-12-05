@@ -136,10 +136,10 @@ func (s *authorizationService) authorize(ctx context.Context, input authorizeInp
 	if err != nil {
 		// resolveGrant distinguishes an unknown API, an API this client is not granted, and a scope not allowed for the API
 		// This validation runs before authentication, so returning those distinct errors would let anyone holding a public client_id diff the responses to enumerate which API audiences exist and which ones the client may request
-		// Collapse every resource-targeted failure into one generic invalid_request so the pre-auth response reveals no backend state, while keeping the underlying reason in the server log for operators
+		// Collapse every resource-targeted failure into one generic invalid_request so the pre-auth response reveals no backend state, while keeping a fixed server log event for operators
 		// A request that names no resource cannot leak API topology, so its scope error is returned unchanged to help legitimate integrations
 		if resource != "" {
-			slog.DebugContext(ctx, "Rejected authorize request with an invalid or unauthorized resource or scope", "client_id", client.GetID(), "error", err.Error())
+			slog.DebugContext(ctx, "Rejected authorize request with an invalid or unauthorized resource or scope")
 			return authorizationResult{}, fosite.ErrInvalidRequest.WithHint("The 'resource' or 'scope' parameter is invalid.")
 		}
 

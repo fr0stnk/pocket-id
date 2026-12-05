@@ -46,7 +46,7 @@ func (h *authorizationHandler) authorize(c *gin.Context) {
 	if interactionID != "" {
 		query, err := h.authorizationService.interactionRequestQuery(ctx, interactionID)
 		if err != nil {
-			slog.WarnContext(ctx, "Failed to restore authorize request from interaction session", "error", err.Error())
+			slog.WarnContext(ctx, "Failed to restore authorize request from interaction session")
 			h.writeAuthorizeError(ctx, c, fosite.NewAuthorizeRequest(), err)
 			return
 		}
@@ -65,7 +65,7 @@ func (h *authorizationHandler) authorize(c *gin.Context) {
 
 	ar, err := h.provider.NewAuthorizeRequest(ctx, c.Request)
 	if err != nil {
-		slog.ErrorContext(ctx, "Failed to create authorize request", "error", err.Error())
+		slog.ErrorContext(ctx, "Failed to create authorize request")
 		h.writeAuthorizeError(ctx, c, ar, err)
 		return
 	}
@@ -82,7 +82,7 @@ func (h *authorizationHandler) authorize(c *gin.Context) {
 		meta:                          requestMetaFromGin(c),
 	})
 	if err != nil {
-		slog.ErrorContext(ctx, "Failed to authorize request", "error", err.Error())
+		slog.ErrorContext(ctx, "Failed to authorize request")
 		h.writeAuthorizeError(ctx, c, ar, err)
 		return
 	}
@@ -94,7 +94,7 @@ func (h *authorizationHandler) authorize(c *gin.Context) {
 
 	response, err := h.provider.NewAuthorizeResponse(ctx, ar, authorization.Session)
 	if err != nil {
-		slog.ErrorContext(ctx, "Failed to create authorize response", "error", err.Error())
+		slog.ErrorContext(ctx, "Failed to create authorize response")
 		h.writeAuthorizeError(ctx, c, ar, err)
 		return
 	}
@@ -150,17 +150,7 @@ func (h *authorizationHandler) redirectAuthorizationErrors(c *gin.Context) {
 
 func (h *authorizationHandler) writeAuthorizeError(ctx context.Context, c *gin.Context, ar fosite.AuthorizeRequester, err error) {
 	if rfcErr, ok := errors.AsType[*fosite.RFC6749Error](err); ok {
-		attrs := []slog.Attr{
-			slog.String("error", rfcErr.ErrorField),
-			slog.String("description", rfcErr.DescriptionField),
-			slog.String("hint", rfcErr.Reason()),
-			slog.String("debug", rfcErr.Debug()),
-			slog.Int("status_code", rfcErr.StatusCode()),
-		}
-		if cause := rfcErr.Cause(); cause != nil {
-			attrs = append(attrs, slog.String("cause", cause.Error()))
-		}
-		slog.LogAttrs(ctx, slog.LevelDebug, "Fosite authorize error details", attrs...)
+		slog.DebugContext(ctx, "Fosite authorization rejected", "status_code", rfcErr.StatusCode())
 	}
 
 	// Keep authorization policy denials in Pocket ID so users can see why access was refused
