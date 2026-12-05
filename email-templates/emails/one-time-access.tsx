@@ -62,7 +62,7 @@ OneTimeAccessEmail.PreviewProps = {
 	data: {
 		code: '123456',
 		loginLink: 'https://id.example.com/lc',
-		buttonCodeLink: 'https://id.example.com/lc/123456',
+		buttonCodeLink: 'https://id.example.com/login/alternative/code#code=123456',
 		expirationString: '15 minutes'
 	}
 };

@@ -116,7 +116,7 @@ func TestExchangeTokenSuccess(t *testing.T) {
 
 	// The token must have been consumed
 	var state TokenState
-	err = host.GetState(t.Context(), TokenActorType, token, &state)
+	err = host.GetState(t.Context(), TokenActorType, TokenActorID(token), &state)
 	require.ErrorIs(t, err, actor.ErrStateNotFound)
 
 	// A sign-in audit log must have been created
@@ -134,7 +134,7 @@ func TestExchangeTokenAcceptsAmbiguousAliases(t *testing.T) {
 	require.NoError(t, db.Create(&user).Error)
 
 	const token = "a10bc2"
-	require.NoError(t, host.SetState(t.Context(), TokenActorType, token, TokenState{
+	require.NoError(t, host.SetState(t.Context(), TokenActorType, TokenActorID(token), TokenState{
 		UserID:    user.ID,
 		ExpiresAt: time.Now().Add(time.Minute),
 	}, &actor.SetStateOpts{TTL: time.Minute}))
@@ -177,7 +177,7 @@ func TestExchangeTokenDeviceMismatch(t *testing.T) {
 
 	// The token must not have been consumed on a device-token mismatch
 	var state TokenState
-	err = host.GetState(t.Context(), TokenActorType, token, &state)
+	err = host.GetState(t.Context(), TokenActorType, TokenActorID(token), &state)
 	require.NoError(t, err)
 	require.Equal(t, user.ID, state.UserID)
 }
@@ -206,7 +206,7 @@ func TestExchangeTokenRejectsDisabledUser(t *testing.T) {
 
 	// The token must have been restored (not consumed), since the exchange failed because the user is disabled
 	var state TokenState
-	err = host.GetState(t.Context(), TokenActorType, token, &state)
+	err = host.GetState(t.Context(), TokenActorType, TokenActorID(token), &state)
 	require.NoError(t, err)
 	require.Equal(t, user.ID, state.UserID)
 

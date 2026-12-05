@@ -64,7 +64,7 @@ var oneTimeAccessTokenCmd = &cobra.Command{
 
 		// Print the result
 		fmt.Printf(`A one-time access token valid for 1 hour has been created for "%s".`+"\n", userArg)
-		fmt.Printf("Use the following URL to sign in once: %s/lc/%s\n", common.EnvConfig.AppURL, token)
+		fmt.Printf("Use the following URL to sign in once: %s/login/alternative/code#code=%s\n", common.EnvConfig.AppURL, token)
 
 		return nil
 	},

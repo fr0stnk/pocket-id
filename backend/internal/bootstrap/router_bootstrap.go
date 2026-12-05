@@ -116,6 +116,8 @@ func configureEngine(r *gin.Engine) error {
 func shouldTraceRequest(r *http.Request) bool {
 	p := r.URL.Path
 	switch {
+	case p == "/api/one-time-access-token":
+		return false
 	case strings.HasPrefix(p, "/api/"),
 		strings.HasPrefix(p, "/.well-known/"),
 		p == "/authorize":
@@ -294,6 +296,9 @@ func newHTTPServer(r *gin.Engine, protocols *http.Protocols) *http.Server {
 		ReadHeaderTimeout: 10 * time.Second,
 		Protocols:         protocols,
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			if rejectUnsafeCodeURL(w, req) {
+				return
+			}
 			// HEAD requests don't get matched by Gin routes, so we convert them to GET
 			// middleware.HeadMiddleware will convert them back to HEAD later
 			if req.Method == http.MethodHead {
@@ -305,6 +310,24 @@ func newHTTPServer(r *gin.Engine, protocols *http.Protocols) *http.Server {
 			r.ServeHTTP(w, req)
 		}),
 	}
+}
+
+func rejectUnsafeCodeURL(w http.ResponseWriter, req *http.Request) bool {
+	p := req.URL.Path
+	status := 0
+	switch {
+	case strings.HasPrefix(p, "/api/one-time-access-token/"), strings.HasPrefix(p, "/lc/"):
+		status = http.StatusGone
+	case p == "/api/one-time-access-token" && req.URL.RawQuery != "",
+		(p == "/lc" || p == "/login/alternative/code") && req.URL.Query().Has("code"):
+		status = http.StatusBadRequest
+	default:
+		return false
+	}
+	slog.InfoContext(req.Context(), "HTTP request completed", "route", "one_time_code_url_rejected", "status", status)
+	w.Header().Set("Cache-Control", "no-store")
+	http.Error(w, http.StatusText(status), status)
+	return true
 }
 
 func runServer(ctx context.Context, config *serverConfig) error {
@@ -452,6 +475,11 @@ func enrichRequestLog(c *gin.Context, record *slog.Record) *slog.Record {
 			slog.String("span_id", spanContext.SpanID().String()),
 		)
 	}
+	if c.Request.URL.Path == "/api/one-time-access-token" {
+		enriched.AddAttrs(slog.String("route", "one_time_code_exchange"), slog.Int("status", c.Writer.Status()))
+		return enriched
+	}
+
 	record.Attrs(func(attr slog.Attr) bool {
 		enriched.AddAttrs(attr)
 		return true

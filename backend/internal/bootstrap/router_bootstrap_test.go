@@ -10,12 +10,14 @@ import (
 	"crypto/x509/pkix"
 	"encoding/json"
 	"encoding/pem"
+	"fmt"
 	"log/slog"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -295,4 +297,45 @@ func certProviderHasSerial(provider *tlsCertProvider, serial int64) bool {
 
 	parsedCert, err := x509.ParseCertificate(cert.Certificate[0])
 	return err == nil && parsedCert.SerialNumber.Cmp(big.NewInt(serial)) == 0
+}
+
+func TestOneTimeCodeRequestLogsHaveOnlySafeRouteMetadata(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	var output bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&output, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
+	code := fmt.Sprintf("%012x", time.Now().UnixNano())[:12]
+	router := gin.New()
+	initLogger(router)
+	for _, status := range []int{200, 401, 429, 500} {
+		output.Reset()
+		capturedStatus := status
+		handler := gin.New()
+		initLogger(handler)
+		handler.POST("/api/one-time-access-token", func(c *gin.Context) { c.Status(capturedStatus) })
+		request := httptest.NewRequest(http.MethodPost, "/api/one-time-access-token", strings.NewReader(code))
+		request.Header.Set("Referer", "https://id.example.test/lc/"+code)
+		request.Header.Set("User-Agent", code)
+		recorder := httptest.NewRecorder()
+		newHTTPServer(handler, nil).Handler.ServeHTTP(recorder, request)
+		require.Equal(t, status, recorder.Code)
+		require.Contains(t, output.String(), "route=one_time_code_exchange")
+		require.Contains(t, output.String(), fmt.Sprintf("status=%d", status))
+		require.NotContains(t, output.String(), code)
+	}
+	for route, status := range map[string]int{
+		"/api/one-time-access-token/" + code:      http.StatusGone,
+		"/lc/" + code:                             http.StatusGone,
+		"/login/alternative/code?code=" + code:    http.StatusBadRequest,
+		"/api/one-time-access-token?code=" + code: http.StatusBadRequest,
+	} {
+		output.Reset()
+		recorder := httptest.NewRecorder()
+		newHTTPServer(router, nil).Handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, route, nil))
+		require.Equal(t, status, recorder.Code)
+		require.Contains(t, output.String(), "route=one_time_code_url_rejected")
+		require.NotContains(t, output.String()+recorder.Body.String(), code)
+	}
 }

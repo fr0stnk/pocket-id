@@ -11,7 +11,7 @@ test.use({ storageState: { cookies: [], origins: [] } });
 
 test('Sign in with login code', async ({ page }) => {
 	const token = oneTimeAccessTokens.filter((t) => !t.expired)[0];
-	await page.goto(`/lc/${token.token}`);
+	await page.goto(`/login/alternative/code#code=${token.token}`);
 
 	await page.waitForURL('/settings/account');
 	await expect(page.getByRole('heading', { name: 'Set up your passkey' })).not.toBeVisible();
@@ -30,7 +30,7 @@ test('Sign in with login code without a passkey shows passkey setup', async ({ p
 	// Sign in through the real login-code flow to verify the missing-passkey redirect
 	await page.context().clearCookies();
 	const token = oneTimeAccessTokens.find((t) => !t.expired)!;
-	await page.goto(`/lc/${token.token}`);
+	await page.goto(`/login/alternative/code#code=${token.token}`);
 	await page.waitForURL('/signup/add-passkey');
 	await expect(page.getByRole('heading', { name: 'Set up your passkey' })).toBeVisible();
 
@@ -42,7 +42,7 @@ test('Sign in with login code without a passkey shows passkey setup', async ({ p
 
 test('Sign in with expired login code fails', async ({ page }) => {
 	const token = oneTimeAccessTokens.filter((t) => t.expired)[0];
-	await page.goto(`/lc/${token.token}`);
+	await page.goto(`/login/alternative/code#code=${token.token}`);
 
 	await expect(page.getByRole('paragraph')).toHaveText(
 		'Token is invalid or expired. Please try again.'

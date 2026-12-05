@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { afterNavigate, goto } from '$app/navigation';
+	import { afterNavigate, goto, replaceState } from '$app/navigation';
 	import SignInWrapper from '#lib/components/login-wrapper.svelte';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import * as InputOTP from '#lib/components/ui/input-otp/index.js';
@@ -14,7 +14,7 @@
 	import LoginLogoErrorSuccessIndicator from '../../components/login-logo-error-success-indicator.svelte';
 
 	let { data } = $props();
-	let code = $state(data.code ?? '');
+	let code = $state('');
 	let isLoading = $state(false);
 	let error: string | undefined = $state();
 	let backHref = $state('/login/alternative');
@@ -24,6 +24,7 @@
 	let longCodeRequested = $state(
 		code.length > shortCodeLength || !$appConfigStore.emailOneTimeAccessAsUnauthenticatedEnabled
 	);
+	let next = $state(data.redirect);
 	let codeComplete = $derived(
 		longCodeRequested ? code.length === longCodeLength : code.length === shortCodeLength
 	);
@@ -46,7 +47,7 @@
 			await userStore.setUser(user);
 
 			try {
-				await goto(data.redirect);
+				await goto(next);
 			} catch {
 				error = m.invalid_redirect_url();
 			}
@@ -58,7 +59,11 @@
 	}
 
 	onMount(() => {
+		const fragment = new URLSearchParams(location.hash.slice(1));
+		code = fragment.get('code') ?? '';
+		next = fragment.get('redirect') || data.redirect;
 		if (code) {
+			replaceState(location.pathname + location.search, {});
 			authenticate();
 		}
 	});

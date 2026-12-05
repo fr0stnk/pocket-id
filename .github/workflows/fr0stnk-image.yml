@@ -2,7 +2,7 @@ name: fr0stnk image
 
 on:
   push:
-    branches: [fr0stnk/v2.19.3-cimd1]
+    branches: [fr0stnk/v2.19.3-registration]
   workflow_dispatch:
 
 permissions:
@@ -14,6 +14,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - run: go test -tags=exclude_frontend,unit ./internal/onetimeaccess ./internal/bootstrap ./internal/oidc
+        working-directory: backend
       - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3.7.0
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
       - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
@@ -28,10 +34,9 @@ jobs:
           platforms: linux/amd64,linux/arm64
           push: true
           tags: |
-            ghcr.io/fr0stnk/pocket-id:v2.19.3-cimd1
             ghcr.io/fr0stnk/pocket-id:sha-${{ github.sha }}
           labels: |
             org.opencontainers.image.source=https://github.com/fr0stnk/pocket-id
-            org.opencontainers.image.description=Pocket ID v2.19.3 with the upstream CIMD fix 69d2310633
+            org.opencontainers.image.description=Pocket ID v2.19.3 with CIMD and body-only one-time code exchange
           cache-from: type=gha
           cache-to: type=gha,mode=max

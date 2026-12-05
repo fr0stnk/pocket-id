@@ -110,13 +110,11 @@ func (s *Service) requestOneTimeAccessEmailInternal(ctx context.Context, userID,
 		innerCtx := context.WithoutCancel(ctx)
 
 		link := common.EnvConfig.AppURL + "/lc"
-		linkWithCode := link + "/" + oneTimeAccessToken
-
-		// Add redirect path to the link
+		fragment := url.Values{"code": {oneTimeAccessToken}}
 		if strings.HasPrefix(redirectPath, "/") {
-			encodedRedirectPath := url.QueryEscape(redirectPath)
-			linkWithCode = linkWithCode + "?redirect=" + encodedRedirectPath
+			fragment.Set("redirect", redirectPath)
 		}
+		linkWithCode := common.EnvConfig.AppURL + "/login/alternative/code#" + fragment.Encode()
 
 		innerErr := s.emailSender.SendOneTimeAccessEmail(
 			innerCtx,
@@ -159,7 +157,7 @@ func (s *Service) ExchangeToken(ctx context.Context, dbConfig *appconfig.AppConf
 
 	// Consume the token by invoking its actor: this atomically validates it and, if valid, deletes it.
 	// It must happen outside of a DB transaction, since invoking an actor while a transaction is open would deadlock on SQLite.
-	res, err := s.actorService.Invoke(ctx, TokenActorType, token, tokenMethodConsume, tokenConsumeRequest{
+	res, err := s.actorService.Invoke(ctx, TokenActorType, TokenActorID(token), tokenMethodConsume, tokenConsumeRequest{
 		DeviceToken: deviceToken,
 	})
 	if err != nil {
@@ -234,7 +232,7 @@ func (s *Service) restoreToken(parentCtx context.Context, token string, state To
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(parentCtx), 10*time.Second)
 	defer cancel()
 
-	_, err := s.actorService.Invoke(ctx, TokenActorType, token, TokenMethodRestore, state)
+	_, err := s.actorService.Invoke(ctx, TokenActorType, TokenActorID(token), TokenMethodRestore, state)
 	if err != nil {
 		slog.ErrorContext(ctx, "Failed to restore one-time access token after a failed exchange", slog.Any("error", err))
 	}
@@ -255,7 +253,7 @@ func StoreToken(ctx context.Context, store TokenStore, userID string, ttl time.D
 		ExpiresAt:   now.Add(ttl),
 	}
 
-	err = store.SetState(ctx, TokenActorType, token, state, &actor.SetStateOpts{TTL: ttl})
+	err = store.SetState(ctx, TokenActorType, TokenActorID(token), state, &actor.SetStateOpts{TTL: ttl})
 	if err != nil {
 		return "", nil, fmt.Errorf("error saving one-time access token state: %w", err)
 	}

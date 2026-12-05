@@ -16,3 +16,7 @@ type emailAsUnauthenticatedUserDto struct {
 type emailAsAdminDto struct {
 	TTL utils.JSONDuration `json:"ttl" binding:"ttl"`
 }
+
+type tokenExchangeDto struct {
+	Token string `json:"token"`
+}

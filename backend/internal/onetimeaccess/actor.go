@@ -2,6 +2,9 @@ package onetimeaccess
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"log/slog"
 	"time"
@@ -12,7 +15,7 @@ import (
 )
 
 // One-time access tokens are stored entirely in the actor state store.
-// Each token is its own actor, whose actor ID is the token value itself.
+// Each token is its own actor, keyed by an HMAC so storage and actor diagnostics only see a derived ID.
 // The state is persisted with a TTL equal to the token's lifetime, so it's purged automatically when the token expires (there's no separate cleanup job).
 
 // TokenActorType is the actor type for the one-time access token actor
@@ -40,8 +43,14 @@ const (
 	tokenConsumeDeviceMismatch tokenConsumeStatus = "device_mismatch"
 )
 
+// TokenActorID keeps the code out of actor state keys and diagnostics.
+func TokenActorID(token string) string {
+	mac := hmac.New(sha256.New, common.EnvConfig.EncryptionKey)
+	_, _ = mac.Write([]byte("pocket-id/one-time-access/v1\x00" + token))
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
 // TokenState is the persisted state of a one-time access token actor.
-// The token value itself is the actor's ID, so it isn't repeated here.
 type TokenState struct {
 	UserID      string
 	DeviceToken *string

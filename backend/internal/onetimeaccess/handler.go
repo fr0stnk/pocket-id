@@ -132,24 +132,24 @@ func (h *handler) requestEmailAsAdmin(c *gin.Context) error {
 // @Summary Exchange one-time access token
 // @Description Exchange a one-time access token for a session token
 // @Tags Users
-// @Param token path string true "One-time access token"
+// @Param body body tokenExchangeDto true "One-time access token"
 // @Success 200 {object} dto.UserDto
-// @Router /api/one-time-access-token/{token} [post]
+// @Router /api/one-time-access-token [post]
 func (h *handler) exchangeToken(c *gin.Context) error {
+	var input tokenExchangeDto
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 256)
+	if err := httpserver.BindJSON(c, &input); err != nil ||
+		(len(input.Token) != shortTokenLength && len(input.Token) != longTokenLength) {
+		return apperror.TokenInvalidOrExpired()
+	}
 	cfg, err := h.appConfig.GetConfig(c.Request.Context())
 	if err != nil {
 		return fmt.Errorf("error loading app configuration: %w", err)
 	}
 
-	loginCode := c.Param("token")
-	// Reject values that cannot match either supported login code format
-	if len(loginCode) != shortTokenLength && len(loginCode) != longTokenLength {
-		return apperror.TokenInvalidOrExpired()
-	}
-
 	deviceToken, _ := c.Cookie(cookie.DeviceTokenCookieName)
 	browserToken, _ := c.Cookie(cookie.KnownBrowserCookieName)
-	user, tokens, err := h.service.ExchangeToken(c.Request.Context(), cfg, loginCode, deviceToken, c.ClientIP(), c.Request.UserAgent(), browserToken)
+	user, tokens, err := h.service.ExchangeToken(c.Request.Context(), cfg, input.Token, deviceToken, c.ClientIP(), c.Request.UserAgent(), browserToken)
 	if err != nil {
 		return err
 	}

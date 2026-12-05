@@ -677,7 +677,7 @@ func (s *TestService) seedOneTimeAccessTokens(ctx context.Context) error {
 		// state directly: if an actor for this token is still active from a previous test (for
 		// example, one whose token was already consumed), invoking it refreshes its in-memory cache
 		// too, whereas a direct state write would leave that cache stale.
-		_, err := s.actors.Service().Invoke(ctx, onetimeaccess.TokenActorType, t.token, onetimeaccess.TokenMethodRestore, state)
+		_, err := s.actors.Service().Invoke(ctx, onetimeaccess.TokenActorType, onetimeaccess.TokenActorID(t.token), onetimeaccess.TokenMethodRestore, state)
 		if err != nil {
 			return fmt.Errorf("failed to seed one-time access token %q: %w", t.token, err)
 		}
