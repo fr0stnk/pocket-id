@@ -360,6 +360,7 @@ func TestOIDCHTTPLogsUseFixedRoutesAndOmitParameters(t *testing.T) {
 		{http.MethodPost, "/api/oidc/interactions/:id/complete", "oidc_api", http.StatusBadGateway},
 		{http.MethodPost, "/api/oidc/token", "oidc_api", http.StatusInternalServerError},
 		{http.MethodPost, "/api/one-time-access-token", "one_time_code_exchange", http.StatusUnauthorized},
+		{http.MethodPost, "/api/users/expire-grocery-enrollment", "grocery_enrollment_expiration", http.StatusServiceUnavailable},
 	} {
 		const marker = "isolated-request-marker"
 		router.Handle(tc.method, tc.path, func(c *gin.Context) {

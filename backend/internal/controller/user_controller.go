@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/pocket-id/pocket-id/backend/internal/appconfig"
+	"github.com/pocket-id/pocket-id/backend/internal/apperror"
 	"github.com/pocket-id/pocket-id/backend/internal/authz"
 
 	"github.com/gin-gonic/gin"
@@ -37,6 +38,7 @@ func NewUserController(r *authz.Router, fileSizeLimitMiddleware *middleware.File
 	r.GET("/users/:id/webauthn-credentials", authz.UsersRead, httpserver.Handle(uc.listUserWebauthnCredentialsHandler))
 	r.PUT("/users/me", authz.AccountWrite, updateOwnAccountRateLimit, httpserver.Handle(uc.updateCurrentUserHandler))
 	r.DELETE("/users/:id", authz.UsersWrite, httpserver.Handle(uc.deleteUserHandler))
+	r.POST("/users/expire-grocery-enrollment", authz.UsersWrite, httpserver.Handle(uc.expireGroceryEnrollmentHandler))
 	r.DELETE("/users/:id/webauthn-credentials/:credentialId", authz.UsersWrite, httpserver.Handle(uc.deleteUserWebauthnCredentialHandler))
 
 	r.PUT("/users/:id/user-groups", authz.UsersWrite, httpserver.Handle(uc.updateUserGroups))
@@ -205,6 +207,26 @@ func (uc *UserController) deleteUserHandler(c *gin.Context) error {
 		return err
 	}
 
+	c.Status(http.StatusNoContent)
+	return nil
+}
+
+func (uc *UserController) expireGroceryEnrollmentHandler(c *gin.Context) error {
+	if authz.PrincipalFrom(c).Kind != authz.KindAPIKey {
+		return apperror.MissingPermission()
+	}
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 512)
+	var enrollment service.GroceryEnrollmentExpiration
+	if err := c.ShouldBindJSON(&enrollment); err != nil {
+		return apperror.InvalidRequestBody(nil)
+	}
+	cfg, err := uc.appConfigService.GetConfig(c.Request.Context())
+	if err != nil {
+		return apperror.New(apperror.CodeInternal, http.StatusServiceUnavailable, "Enrollment expiration is unavailable")
+	}
+	if err := uc.userService.ExpireGroceryEnrollment(c.Request.Context(), cfg, enrollment); err != nil {
+		return err
+	}
 	c.Status(http.StatusNoContent)
 	return nil
 }
