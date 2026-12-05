@@ -477,7 +477,7 @@ func enrichRequestLog(c *gin.Context, record *slog.Record) *slog.Record {
 	}
 	if c.Request.URL.Path == "/api/one-time-access-token" {
 		enriched.AddAttrs(slog.String("route", "one_time_code_exchange"), slog.Int("status", c.Writer.Status()))
-		return enriched
+		return &enriched
 	}
 
 	record.Attrs(func(attr slog.Attr) bool {
