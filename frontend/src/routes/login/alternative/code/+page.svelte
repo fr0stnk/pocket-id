@@ -10,6 +10,7 @@
 	import userStore from '#lib/stores/user-store.js';
 	import { getAxiosErrorMessage } from '#lib/utils/error-util.ts';
 	import { preventDefault } from '#lib/utils/event-util.ts';
+	import { groceryEnrollmentPath, storeGroceryEnrollment } from '#lib/utils/grocery-enrollment.ts';
 	import { onMount } from 'svelte';
 	import LoginLogoErrorSuccessIndicator from '../../components/login-logo-error-success-indicator.svelte';
 
@@ -25,6 +26,7 @@
 		code.length > shortCodeLength || !$appConfigStore.emailOneTimeAccessAsUnauthenticatedEnabled
 	);
 	let next = $state(data.redirect);
+	let enrollmentTarget: string | null = null;
 	let codeComplete = $derived(
 		longCodeRequested ? code.length === longCodeLength : code.length === shortCodeLength
 	);
@@ -44,6 +46,16 @@
 		isLoading = true;
 		try {
 			const user = await userService.exchangeOneTimeAccessToken(code);
+			const enrollmentAuthorize = groceryEnrollmentPath(
+				enrollmentTarget,
+				location.origin,
+				user.groceryEnrollment
+			);
+			if (enrollmentAuthorize && user.groceryEnrollment) {
+				storeGroceryEnrollment(enrollmentAuthorize, user.id, user.groceryEnrollment);
+				window.location.replace('/signup/add-passkey');
+				return;
+			}
 			await userStore.setUser(user);
 
 			try {
@@ -62,6 +74,8 @@
 		const fragment = new URLSearchParams(location.hash.slice(1));
 		code = fragment.get('code') ?? '';
 		next = fragment.get('redirect') || data.redirect;
+		enrollmentTarget = fragment.get('enrollment');
+		if (code.length === longCodeLength) longCodeRequested = true;
 		if (code) {
 			replaceState(location.pathname + location.search, {});
 			authenticate();

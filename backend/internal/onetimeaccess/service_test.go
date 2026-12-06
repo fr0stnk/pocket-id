@@ -13,6 +13,7 @@ import (
 	"github.com/pocket-id/pocket-id/backend/internal/appconfig"
 	"github.com/pocket-id/pocket-id/backend/internal/apperror"
 	"github.com/pocket-id/pocket-id/backend/internal/auditlogs"
+	"github.com/pocket-id/pocket-id/backend/internal/common"
 	"github.com/pocket-id/pocket-id/backend/internal/model"
 	testutils "github.com/pocket-id/pocket-id/backend/internal/utils/testing"
 )
@@ -39,7 +40,7 @@ type fakeUserProvider struct {
 
 func (f fakeUserProvider) GetUser(ctx context.Context, userID string) (model.User, error) {
 	var user model.User
-	err := f.db.WithContext(ctx).Where("id = ?", userID).First(&user).Error
+	err := f.db.WithContext(ctx).Preload("UserGroups").Where("id = ?", userID).First(&user).Error
 	return user, err
 }
 
@@ -222,4 +223,40 @@ func (f *fakeAuditLogger) CreateSignIn(ctx context.Context, event auditlogs.Even
 
 func (f *fakeAuditLogger) SendSignInNotification(_ context.Context, result auditlogs.SignInResult) {
 	f.notifications = append(f.notifications, result)
+}
+
+func TestGroceryEnrollmentCodesCarryOnlyConfiguredClient(t *testing.T) {
+	db := testutils.NewDatabaseForTest(t)
+	svc, _, _ := newServiceForTest(t, db)
+	group := model.UserGroup{Base: model.Base{ID: "grocery-group"}, Name: "groceries"}
+	require.NoError(t, db.Create(&group).Error)
+	user := model.User{Base: model.Base{ID: "grocery-fixture"}, Username: "grocery-fixture", EmailVerified: true, UserGroups: []model.UserGroup{group}}
+	require.NoError(t, db.Create(&user).Error)
+	client := model.OidcClient{
+		Base: model.Base{ID: "grocery-client"}, Name: "Grocery", PkceEnabled: true, IsGroupRestricted: true,
+		AllowedUserGroups: []model.UserGroup{group}, CallbackURLs: []string{"https://grocery.example.test/account/callback"},
+	}
+	require.NoError(t, db.Create(&client).Error)
+	previous := common.EnvConfig.GroceryEnrollmentClientID
+	t.Cleanup(func() { common.EnvConfig.GroceryEnrollmentClientID = previous })
+	common.EnvConfig.GroceryEnrollmentClientID = client.ID
+
+	cfg := appconfig.NewTestConfig(nil)
+	token, err := svc.CreateToken(t.Context(), user.ID, 20*time.Minute)
+	require.NoError(t, err)
+	_, ordinary, err := svc.ExchangeToken(t.Context(), cfg, token, "", "", "", "")
+	require.NoError(t, err)
+	require.Nil(t, ordinary.GroceryEnrollment)
+
+	token, err = svc.CreateGroceryEnrollmentToken(t.Context(), user.ID, 20*time.Minute)
+	require.NoError(t, err)
+	_, marked, err := svc.ExchangeToken(t.Context(), cfg, token, "", "", "", "")
+	require.NoError(t, err)
+	require.Equal(t, &model.GroceryEnrollmentHandoff{ClientID: client.ID, Callback: client.CallbackURLs[0]}, marked.GroceryEnrollment)
+
+	token, err = svc.CreateGroceryEnrollmentToken(t.Context(), user.ID, 20*time.Minute)
+	require.NoError(t, err)
+	common.EnvConfig.GroceryEnrollmentClientID = "unrelated-client"
+	_, _, err = svc.ExchangeToken(t.Context(), cfg, token, "", "", "", "")
+	require.Error(t, err)
 }

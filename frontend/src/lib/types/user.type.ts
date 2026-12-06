@@ -2,6 +2,8 @@ import type { Locale } from '#lib/paraglide/runtime.js';
 import type { CustomClaim } from './custom-claim.type';
 import type { UserGroup } from './user-group.type';
 
+export type GroceryEnrollmentHandoff = { clientId: string; callback: string };
+
 export type User = {
 	id: string;
 	username: string;
@@ -17,6 +19,7 @@ export type User = {
 	ldapId?: string;
 	disabled?: boolean;
 	emailVerificationDeadline?: string;
+	groceryEnrollment?: GroceryEnrollmentHandoff;
 };
 
 export type EmailChange = {

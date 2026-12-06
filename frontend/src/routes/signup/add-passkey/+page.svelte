@@ -7,7 +7,15 @@
 	import { getWebauthnErrorMessage } from '#lib/utils/error-util.ts';
 	import { tryCatch } from '#lib/utils/try-catch-util.ts';
 	import { goto } from '$app/navigation';
-	import { startRegistration } from '@simplewebauthn/browser';
+	import { startAuthentication, startRegistration } from '@simplewebauthn/browser';
+	import { onMount } from 'svelte';
+	import { get } from 'svelte/store';
+	import userStore from '#lib/stores/user-store.js';
+	import {
+		clearGroceryEnrollment,
+		noteGroceryPasskeyRegistration,
+		readGroceryEnrollment
+	} from '#lib/utils/grocery-enrollment.ts';
 	import { fade } from 'svelte/transition';
 	import LoginLogoErrorSuccessIndicator from '../../login/components/login-logo-error-success-indicator.svelte';
 
@@ -15,6 +23,36 @@
 
 	let isLoading = $state(false);
 	let error: string | undefined = $state();
+	let enrollment = $state<string | null>(null);
+	let passkeyAdded = $state(false);
+	onMount(() => {
+		return userStore.subscribe((user) => {
+			const pending = readGroceryEnrollment(user?.id);
+			enrollment = pending?.authorize ?? null;
+			passkeyAdded = pending?.passkeyRegistered ?? false;
+		});
+	});
+
+	async function finishGroceryEnrollment() {
+		const authorize = enrollment;
+		const expectedUserId = get(userStore)?.id;
+		if (!authorize || !expectedUserId) return;
+		isLoading = true;
+		error = undefined;
+		try {
+			const options = await webauthnService.getLoginOptions();
+			const assertion = await startAuthentication({ optionsJSON: options });
+			const user = await webauthnService.finishLogin(assertion);
+			if (user.id !== expectedUserId) {
+				throw new Error(m.please_try_again());
+			}
+			clearGroceryEnrollment();
+			window.location.replace(authorize);
+		} catch (cause) {
+			error = getWebauthnErrorMessage(cause);
+			isLoading = false;
+		}
+	}
 
 	async function createPasskeyAndContinue() {
 		isLoading = true;
@@ -42,7 +80,11 @@
 		}
 
 		dismiss();
-		goto('/settings/account');
+		if (enrollment) {
+			const userId = get(userStore)?.id;
+			if (userId) noteGroceryPasskeyRegistration(userId);
+			passkeyAdded = true;
+		} else goto('/settings/account');
 		isLoading = false;
 	}
 
@@ -81,18 +123,28 @@
 		</h1>
 		<p class="text-muted-foreground mt-2" in:fade>
 			{#if !error}
-				{m.create_a_passkey_to_securely_access_your_account()}
+				{#if enrollment && passkeyAdded}
+					Use your new passkey to return to Grocery.
+				{:else}
+					{m.create_a_passkey_to_securely_access_your_account()}
+				{/if}
 			{:else}
 				{error}. {m.please_try_again()}
 			{/if}
 		</p>
 		<div class="mt-10 flex w-full justify-between gap-2">
-			<Button variant="secondary" onclick={skipForNow} disabled={isLoading} class="flex-1">
-				{m.skip_for_now()}
-			</Button>
-			<Button onclick={createPasskeyAndContinue} {isLoading} class="flex-1">
-				{m.add_passkey()}
-			</Button>
+			{#if !enrollment}
+				<Button variant="secondary" onclick={skipForNow} disabled={isLoading} class="flex-1">
+					{m.skip_for_now()}
+				</Button>
+			{/if}
+			{#if enrollment && passkeyAdded}
+				<Button onclick={finishGroceryEnrollment} {isLoading} class="flex-1">Use passkey</Button>
+			{:else}
+				<Button onclick={createPasskeyAndContinue} {isLoading} class="flex-1">
+					{m.add_passkey()}
+				</Button>
+			{/if}
 		</div>
 	</div>
 </SignInWrapper>

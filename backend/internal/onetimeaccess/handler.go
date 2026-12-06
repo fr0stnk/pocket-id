@@ -10,8 +10,10 @@ import (
 	"github.com/pocket-id/pocket-id/backend/internal/appconfig"
 	"github.com/pocket-id/pocket-id/backend/internal/apperror"
 	"github.com/pocket-id/pocket-id/backend/internal/auditlogs"
+	"github.com/pocket-id/pocket-id/backend/internal/authz"
 	"github.com/pocket-id/pocket-id/backend/internal/dto"
 	"github.com/pocket-id/pocket-id/backend/internal/httpserver"
+	"github.com/pocket-id/pocket-id/backend/internal/model"
 	"github.com/pocket-id/pocket-id/backend/internal/utils/cookie"
 )
 
@@ -51,12 +53,23 @@ func (h *handler) createTokenForUser(c *gin.Context) error {
 		return apperror.MissingField("userId")
 	}
 
-	token, err := h.service.CreateToken(c.Request.Context(), userID, ttl)
+	var token string
+	if input.GroceryEnrollment {
+		if authz.PrincipalFrom(c).Kind != authz.KindAPIKey {
+			return apperror.ValidationMessage("Grocery enrollment requires the provisioning API")
+		}
+		token, err = h.service.CreateGroceryEnrollmentToken(c.Request.Context(), userID, ttl)
+	} else {
+		token, err = h.service.CreateToken(c.Request.Context(), userID, ttl)
+	}
 	if err != nil {
 		return err
 	}
 
-	c.JSON(http.StatusCreated, gin.H{"token": token})
+	c.JSON(http.StatusCreated, struct {
+		Token             string `json:"token"`
+		GroceryEnrollment bool   `json:"groceryEnrollment,omitempty"`
+	}{Token: token, GroceryEnrollment: input.GroceryEnrollment})
 	return nil
 }
 
@@ -166,6 +179,9 @@ func (h *handler) exchangeToken(c *gin.Context) error {
 		cookie.AddKnownBrowserCookie(c, tokens.KnownBrowserToken, int(auditlogs.KnownBrowserLifetime.Seconds()))
 	}
 
-	c.JSON(http.StatusOK, userDto)
+	c.JSON(http.StatusOK, struct {
+		dto.UserDto
+		GroceryEnrollment *model.GroceryEnrollmentHandoff `json:"groceryEnrollment,omitempty"`
+	}{UserDto: userDto, GroceryEnrollment: tokens.GroceryEnrollment})
 	return nil
 }
