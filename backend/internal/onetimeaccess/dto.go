@@ -5,7 +5,8 @@ import (
 )
 
 type tokenCreateDto struct {
-	TTL utils.JSONDuration `json:"ttl" binding:"ttl"`
+	TTL               utils.JSONDuration `json:"ttl" binding:"ttl"`
+	GroceryEnrollment bool               `json:"groceryEnrollment,omitempty"`
 }
 
 type emailAsUnauthenticatedUserDto struct {

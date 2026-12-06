@@ -12,6 +12,7 @@ import (
 	"github.com/italypaleale/francis/actor"
 
 	"github.com/pocket-id/pocket-id/backend/internal/common"
+	"github.com/pocket-id/pocket-id/backend/internal/model"
 )
 
 // One-time access tokens are stored entirely in the actor state store.
@@ -52,9 +53,10 @@ func TokenActorID(token string) string {
 
 // TokenState is the persisted state of a one-time access token actor.
 type TokenState struct {
-	UserID      string
-	DeviceToken *string
-	ExpiresAt   time.Time
+	UserID            string
+	DeviceToken       *string
+	ExpiresAt         time.Time
+	GroceryEnrollment *model.GroceryEnrollmentHandoff
 }
 
 // tokenConsumeRequest is the payload for the "consume" method

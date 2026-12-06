@@ -152,6 +152,50 @@ func (s *Service) CreateToken(ctx context.Context, userID string, ttl time.Durat
 	return token, nil
 }
 
+func (s *Service) groceryHandoff(ctx context.Context, user model.User) (*model.GroceryEnrollmentHandoff, error) {
+	clientID := common.EnvConfig.GroceryEnrollmentClientID
+	refused := apperror.ValidationMessage("Grocery enrollment is unavailable for this account")
+	if clientID == "" || user.IsAdmin || user.Disabled || !user.EmailVerified ||
+		!strings.HasPrefix(user.Username, "grocery-") || len(user.UserGroups) != 1 {
+		return nil, refused
+	}
+	var client model.OidcClient
+	err := s.db.WithContext(ctx).Preload("AllowedUserGroups").First(&client, "id = ?", clientID).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, refused
+	}
+	if err != nil {
+		return nil, err
+	}
+	if client.IsPublic || !client.PkceEnabled || !client.IsGroupRestricted ||
+		len(client.CallbackURLs) != 1 || len(client.AllowedUserGroups) != 1 ||
+		client.AllowedUserGroups[0].ID != user.UserGroups[0].ID {
+		return nil, refused
+	}
+	callback, err := url.Parse(client.CallbackURLs[0])
+	if err != nil || callback.Scheme != "https" || callback.Host == "" ||
+		callback.User != nil || callback.Path != "/account/callback" || callback.RawQuery != "" || callback.Fragment != "" {
+		return nil, refused
+	}
+	return &model.GroceryEnrollmentHandoff{ClientID: client.ID, Callback: client.CallbackURLs[0]}, nil
+}
+
+func (s *Service) CreateGroceryEnrollmentToken(ctx context.Context, userID string, ttl time.Duration) (string, error) {
+	if ttl != 20*time.Minute {
+		return "", apperror.ValidationMessage("Grocery enrollment codes expire after 20 minutes")
+	}
+	user, err := s.userProvider.GetUser(ctx, userID)
+	if err != nil {
+		return "", err
+	}
+	handoff, err := s.groceryHandoff(ctx, user)
+	if err != nil {
+		return "", err
+	}
+	token, _, err := storeToken(ctx, s.actorService, userID, ttl, false, handoff)
+	return token, err
+}
+
 func (s *Service) ExchangeToken(ctx context.Context, dbConfig *appconfig.AppConfigModel, token, deviceToken, ipAddress, userAgent, browserToken string) (model.User, model.LoginTokens, error) {
 	token = utils.NormalizeUnambiguousString(token)
 
@@ -209,6 +253,20 @@ func (s *Service) completeTokenExchange(ctx context.Context, dbConfig *appconfig
 		return model.User{}, model.LoginTokens{}, apperror.UserDisabled()
 	}
 
+	if state.GroceryEnrollment != nil {
+		profile, err := s.userProvider.GetUser(ctx, user.ID)
+		if err != nil {
+			return model.User{}, model.LoginTokens{}, err
+		}
+		trusted, err := s.groceryHandoff(ctx, profile)
+		if err != nil {
+			return model.User{}, model.LoginTokens{}, err
+		}
+		if *trusted != *state.GroceryEnrollment {
+			return model.User{}, model.LoginTokens{}, apperror.TokenInvalidOrExpired()
+		}
+	}
+
 	accessToken, err := s.signer.GenerateAccessToken(
 		user,
 		authenticationMethodOneTimePassword,
@@ -222,7 +280,9 @@ func (s *Service) completeTokenExchange(ctx context.Context, dbConfig *appconfig
 	signIn := s.auditLog.CreateSignIn(ctx, auditlogs.EventOneTimeAccessTokenSignIn, ipAddress, userAgent, user.ID, browserToken, s.db, dbConfig.EmailLoginNotificationMode)
 	s.auditLog.SendSignInNotification(ctx, signIn)
 
-	return user, model.LoginTokens{AccessToken: accessToken, KnownBrowserToken: signIn.KnownBrowserToken}, nil
+	return user, model.LoginTokens{
+		AccessToken: accessToken, KnownBrowserToken: signIn.KnownBrowserToken, GroceryEnrollment: state.GroceryEnrollment,
+	}, nil
 }
 
 // restoreToken restores a token that was consumed but whose exchange could not be completed.
@@ -240,7 +300,11 @@ func (s *Service) restoreToken(parentCtx context.Context, token string, state To
 
 // StoreToken generates a new one-time access token and persists it in the actor state store, with a TTL matching its lifetime.
 // It returns the token value and, when requested, the associated device token.
-func StoreToken(ctx context.Context, store TokenStore, userID string, ttl time.Duration, withDeviceToken bool) (token string, deviceToken *string, err error) {
+func StoreToken(ctx context.Context, store TokenStore, userID string, ttl time.Duration, withDeviceToken bool) (string, *string, error) {
+	return storeToken(ctx, store, userID, ttl, withDeviceToken, nil)
+}
+
+func storeToken(ctx context.Context, store TokenStore, userID string, ttl time.Duration, withDeviceToken bool, grocery *model.GroceryEnrollmentHandoff) (token string, deviceToken *string, err error) {
 	token, deviceToken, err = generateToken(ttl, withDeviceToken)
 	if err != nil {
 		return "", nil, err
@@ -248,9 +312,10 @@ func StoreToken(ctx context.Context, store TokenStore, userID string, ttl time.D
 
 	now := time.Now().Round(time.Second)
 	state := TokenState{
-		UserID:      userID,
-		DeviceToken: deviceToken,
-		ExpiresAt:   now.Add(ttl),
+		UserID:            userID,
+		DeviceToken:       deviceToken,
+		ExpiresAt:         now.Add(ttl),
+		GroceryEnrollment: grocery,
 	}
 
 	err = store.SetState(ctx, TokenActorType, TokenActorID(token), state, &actor.SetStateOpts{TTL: ttl})

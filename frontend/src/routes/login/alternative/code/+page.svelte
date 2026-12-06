@@ -26,7 +26,7 @@
 		code.length > shortCodeLength || !$appConfigStore.emailOneTimeAccessAsUnauthenticatedEnabled
 	);
 	let next = $state(data.redirect);
-	let enrollmentAuthorize: string | null = null;
+	let enrollmentTarget: string | null = null;
 	let codeComplete = $derived(
 		longCodeRequested ? code.length === longCodeLength : code.length === shortCodeLength
 	);
@@ -46,8 +46,13 @@
 		isLoading = true;
 		try {
 			const user = await userService.exchangeOneTimeAccessToken(code);
-			if (enrollmentAuthorize) {
-				storeGroceryEnrollment(enrollmentAuthorize, user.id);
+			const enrollmentAuthorize = groceryEnrollmentPath(
+				enrollmentTarget,
+				location.origin,
+				user.groceryEnrollment
+			);
+			if (enrollmentAuthorize && user.groceryEnrollment) {
+				storeGroceryEnrollment(enrollmentAuthorize, user.id, user.groceryEnrollment);
 				window.location.replace('/signup/add-passkey');
 				return;
 			}
@@ -69,7 +74,7 @@
 		const fragment = new URLSearchParams(location.hash.slice(1));
 		code = fragment.get('code') ?? '';
 		next = fragment.get('redirect') || data.redirect;
-		enrollmentAuthorize = groceryEnrollmentPath(fragment.get('enrollment'), location.origin);
+		enrollmentTarget = fragment.get('enrollment');
 		if (code.length === longCodeLength) longCodeRequested = true;
 		if (code) {
 			replaceState(location.pathname + location.search, {});
