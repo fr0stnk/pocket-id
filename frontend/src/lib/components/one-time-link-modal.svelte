@@ -40,7 +40,9 @@
 				userId!,
 				availableExpirations[selectedExpiration]
 			);
-			oneTimeLink = `${page.url.origin}/login/alternative/code#code=${encodeURIComponent(code)}`;
+			oneTimeLink = code
+				? `${page.url.origin}/login/alternative/code#code=${encodeURIComponent(code)}`
+				: null;
 		} catch (e) {
 			axiosErrorToast(e);
 		}

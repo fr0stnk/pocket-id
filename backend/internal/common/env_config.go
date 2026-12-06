@@ -73,6 +73,7 @@ type EnvConfigSchema struct {
 	DisableRateLimiting       bool             `env:"DISABLE_RATE_LIMITING"`
 	VersionCheckDisabled      bool             `env:"VERSION_CHECK_DISABLED"`
 	StaticApiKey              string           `env:"STATIC_API_KEY" options:"file"`
+	GroceryEnrollmentClientID string           `env:"GROCERY_ENROLLMENT_CLIENT_ID"`
 
 	FileBackend                     string `env:"FILE_BACKEND" options:"toLower"`
 	UploadPath                      string `env:"UPLOAD_PATH"`

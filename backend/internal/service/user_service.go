@@ -216,15 +216,28 @@ func (s *UserService) UpdateProfilePicture(ctx context.Context, userID string, f
 }
 
 func (s *UserService) DeleteUser(ctx context.Context, dbConfig *appconfig.AppConfigModel, userID string, allowLdapDelete bool) error {
+	return s.deleteUser(ctx, dbConfig, userID, allowLdapDelete, nil)
+}
+
+func (s *UserService) deleteUser(ctx context.Context, dbConfig *appconfig.AppConfigModel, userID string, allowLdapDelete bool, guard func(*gorm.DB) error) error {
 	// The user's authorizations are gone after the delete, so the clients to notify must be resolved inside the transaction
 	notifyLogout := func() {}
-	err := s.db.Transaction(func(tx *gorm.DB) error {
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if guard != nil {
+			if err := guard(tx); err != nil {
+				return err
+			}
+		}
 		if s.backchannelLogout != nil {
 			var prepareErr error
 			notifyLogout, prepareErr = s.backchannelLogout.PrepareUserNotifications(ctx, tx, []string{userID})
 			if prepareErr != nil {
 				// Notifications are best effort and must never block the deletion itself
-				slog.ErrorContext(ctx, "Failed to prepare back-channel logout notifications for user", slog.String("userId", userID), slog.Any("error", prepareErr))
+				if guard != nil {
+					slog.ErrorContext(ctx, "Failed to prepare back-channel logout notifications for expired enrollment")
+				} else {
+					slog.ErrorContext(ctx, "Failed to prepare back-channel logout notifications for user", slog.String("userId", userID), slog.Any("error", prepareErr))
+				}
 			}
 		}
 

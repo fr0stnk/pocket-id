@@ -118,12 +118,14 @@ func shouldTraceRequest(r *http.Request) bool {
 	return privateHTTPLogRoute(p) == "" && (strings.HasPrefix(p, "/api/") || strings.HasPrefix(p, "/.well-known/"))
 }
 
-// These routes carry authorization state, codes or interaction IDs. Keep their HTTP
+// These routes handle private authentication data. Keep their HTTP
 // records independent of request parameters, redirect targets and tracing defaults.
 func privateHTTPLogRoute(path string) string {
 	switch {
 	case path == "/api/one-time-access-token":
 		return "one_time_code_exchange"
+	case path == "/api/users/expire-grocery-enrollment":
+		return "grocery_enrollment_expiration"
 	case path == "/authorize" || strings.HasPrefix(path, "/authorize/"):
 		return "oidc_authorize"
 	case path == "/interaction" || strings.HasPrefix(path, "/interaction/"):
